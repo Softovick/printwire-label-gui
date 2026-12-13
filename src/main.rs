@@ -19,6 +19,12 @@ const PAPERS: [(&str, Paper); 3] = [
     ("30 × 20 мм", printwire::LABEL_30X20),
 ];
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PaperMode {
+    Continuous,
+    Gap,
+}
+
 #[derive(Clone, Copy)]
 enum Tone {
     Info,
@@ -43,6 +49,7 @@ struct App {
     qr: String,
     address: String,
     paper_idx: usize,
+    paper_mode: PaperMode,
     copies: u8,
     dirty: bool,
     image: Option<GrayImage>,
@@ -62,6 +69,7 @@ impl App {
             qr: String::new(),
             address: String::new(),
             paper_idx: 0,
+            paper_mode: PaperMode::Gap,
             copies: 1,
             dirty: true,
             image: None,
@@ -142,6 +150,7 @@ impl App {
         };
         let paper = self.paper();
         let copies = self.copies;
+        let continuous = self.paper_mode == PaperMode::Continuous;
         let address = self.address.trim().to_string();
         let address = if address.is_empty() {
             None
@@ -162,28 +171,42 @@ impl App {
                     let printer =
                         printwire::Printer::open(address.as_deref(), Duration::from_secs(20))
                             .await?;
-                    let stacked = stack_labels(&img, copies, paper.gap);
-                    let paper = printwire::Paper {
-                        name: "batch",
-                        width_mm: paper.width_mm,
-                        printable_width: paper.printable_width,
-                        label_height: 0,
-                        gap: 0,
-                    };
-                    let img = DynamicImage::ImageLuma8(stacked);
                     let opts = printwire::ImageOptions {
                         fit: printwire::Fit::Exact,
                         dither: printwire::Dither::None,
                         threshold: 128,
                         ..Default::default()
                     };
-                    let job = printwire::Job {
-                        feed: -1,
-                        ..printwire::Job::new(paper)
-                    };
-                    printer.print_image(&img, &opts, job).await?;
+                    if continuous {
+                        let stacked = stack_labels(&img, copies, paper.gap);
+                        let paper = printwire::Paper {
+                            name: "batch",
+                            width_mm: paper.width_mm,
+                            printable_width: paper.printable_width,
+                            label_height: 0,
+                            gap: 0,
+                        };
+                        let img = DynamicImage::ImageLuma8(stacked);
+                        let job = printwire::Job {
+                            feed: -1,
+                            ..printwire::Job::new(paper)
+                        };
+                        printer.print_image(&img, &opts, job).await?;
+                    } else {
+                        let img = DynamicImage::ImageLuma8(img);
+                        for _ in 0..copies {
+                            printer
+                                .print_image(&img, &opts, printwire::Job::new(paper))
+                                .await?;
+                        }
+                    }
                     printer.close().await?;
-                    Ok(format!("Напечатано этикеток: {copies}"))
+                    let mode = if continuous {
+                        "непрерывная"
+                    } else {
+                        "с зазорами"
+                    };
+                    Ok(format!("Напечатано этикеток: {copies} ({mode})"))
                 })
             })();
             let _ = tx.send(result);
@@ -282,11 +305,28 @@ impl App {
                 }
             });
 
+        ui.label("Бумага");
+        egui::ComboBox::from_id_salt("paper_mode")
+            .width(ui.available_width())
+            .selected_text(match self.paper_mode {
+                PaperMode::Continuous => "Непрерывная",
+                PaperMode::Gap => "С зазорами",
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.paper_mode, PaperMode::Continuous, "Непрерывная");
+                ui.selectable_value(&mut self.paper_mode, PaperMode::Gap, "С зазорами");
+            });
+
         ui.horizontal(|ui| {
             ui.label("Копии");
             ui.add(egui::DragValue::new(&mut self.copies).range(1..=99));
         });
-        ui.small("Принтер вытягивает ~30 мм после задания; копии печатаются одним растром.");
+        ui.small(match self.paper_mode {
+            PaperMode::Continuous => {
+                "Копии одним растром; хвост ~30 мм теряется один раз на пачку."
+            }
+            PaperMode::Gap => "По одной этикетке; первую выровняйте вручную.",
+        });
 
         ui.add_space(12.0);
         ui.horizontal(|ui| {
@@ -318,7 +358,7 @@ impl App {
         ui.small("labels/<серийный номер>.png");
         ui.add_space(8.0);
         ui.small("Перед печатью закройте FunPrint на телефоне.");
-        ui.small("Первая этикетка совмещается с головкой вручную: у MXW01 нет датчика зазора.");
+        ui.small("Первую этикетку совместите с головкой вручную.");
     }
 
     fn preview(&self, ui: &mut egui::Ui) {
