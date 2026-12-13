@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use eframe::egui;
-use image::{DynamicImage, GrayImage};
+use image::{DynamicImage, GrayImage, Luma};
 use printwire::Paper;
 use render::{LabelData, render_label};
 
@@ -162,18 +162,26 @@ impl App {
                     let printer =
                         printwire::Printer::open(address.as_deref(), Duration::from_secs(20))
                             .await?;
-                    let img = DynamicImage::ImageLuma8(img);
+                    let stacked = stack_labels(&img, copies, paper.gap);
+                    let paper = printwire::Paper {
+                        name: "batch",
+                        width_mm: paper.width_mm,
+                        printable_width: paper.printable_width,
+                        label_height: 0,
+                        gap: 0,
+                    };
+                    let img = DynamicImage::ImageLuma8(stacked);
                     let opts = printwire::ImageOptions {
                         fit: printwire::Fit::Exact,
                         dither: printwire::Dither::None,
                         threshold: 128,
                         ..Default::default()
                     };
-                    for _ in 0..copies {
-                        printer
-                            .print_image(&img, &opts, printwire::Job::new(paper))
-                            .await?;
-                    }
+                    let job = printwire::Job {
+                        feed: -1,
+                        ..printwire::Job::new(paper)
+                    };
+                    printer.print_image(&img, &opts, job).await?;
                     printer.close().await?;
                     Ok(format!("Напечатано этикеток: {copies}"))
                 })
@@ -278,6 +286,7 @@ impl App {
             ui.label("Копии");
             ui.add(egui::DragValue::new(&mut self.copies).range(1..=99));
         });
+        ui.small("Принтер вытягивает ~30 мм после задания; копии печатаются одним растром.");
 
         ui.add_space(12.0);
         ui.horizontal(|ui| {
@@ -398,6 +407,18 @@ impl eframe::App for App {
     }
 }
 
+fn stack_labels(img: &GrayImage, copies: u8, gap: usize) -> GrayImage {
+    let copies = copies.max(1) as usize;
+    let width = img.width();
+    let height = img.height() as usize;
+    let total = height * copies + gap * (copies - 1);
+    let mut out = GrayImage::from_pixel(width, total as u32, Luma([255]));
+    for i in 0..copies {
+        image::imageops::replace(&mut out, img, 0, (i * (height + gap)) as i64);
+    }
+    out
+}
+
 fn file_stem(serial: &str) -> String {
     let name: String = serial
         .chars()
@@ -429,4 +450,18 @@ fn main() -> eframe::Result {
         options,
         Box::new(|_cc| Ok(Box::new(App::new()))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stacks_copies_with_gap() {
+        let img = GrayImage::from_pixel(384, 240, Luma([255]));
+        let out = stack_labels(&img, 3, 16);
+        assert_eq!(out.width(), 384);
+        assert_eq!(out.height(), 240 * 3 + 16 * 2);
+        assert_eq!(stack_labels(&img, 0, 16).height(), 240);
+    }
 }
