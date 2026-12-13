@@ -1,0 +1,21 @@
+[package]
+name = "printwire-label-gui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.86"
+license = "MIT"
+description = "Desktop label designer for MXW01 thermal printers"
+repository = "https://github.com/softovick/printwire-label-gui"
+readme = "README.md"
+keywords = ["printer", "thermal-printer", "gui", "egui", "mxw01"]
+categories = ["graphics", "hardware-support"]
+publish = false
+
+[dependencies]
+anyhow = "1"
+ab_glyph = "0.2"
+eframe = "0.38"
+image = { version = "0.25", default-features = false, features = ["png"] }
+printwire = { git = "https://github.com/softovick/printwire-rs", rev = "93c490b" }
+qrcode = { version = "0.15", default-features = false, features = ["std"] }
+tokio = { version = "1", features = ["rt", "time"] }
