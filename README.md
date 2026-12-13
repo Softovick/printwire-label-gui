@@ -88,11 +88,11 @@ Silicon and Intel archives, adds `SHA256SUMS`, and publishes a GitHub Release.
 
 ## Limitations
 
-- Firmware `1.9.3.1.2` feeds about 30 mm after every print job, even with mode
-  `0x01`, 4bpp, and `feed = -1`. A single label still leaves that gap; continuous
-  batches amortize it. This is printer behavior, not layout padding.
-- Gap mode sends no dedicated paper-type BLE command; it prints one job per
-  label and relies on the printer's own feed. Align the first label by hand.
+- Continuous mode (`0x00`) is the normal mode; `0x01` leaves a longer paper
+  tail on firmware `1.9.3.1.2`. Gap mode uses the learned pitch and mode `0x03`.
+- Gap mode needs the **Калибровка** button once per roll; the printer then stops
+  at each gap. Without gap label paper calibration cannot complete. Align the
+  first label by hand.
 - Physical printing on a real printer was not part of the automated checks.
 - Close FunPrint on the phone before printing from the PC.
 - Specifications use a multiline editor; every line is rendered separately.

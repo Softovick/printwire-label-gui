@@ -58,6 +58,7 @@ struct App {
     status: String,
     tone: Tone,
     print_rx: Option<Receiver<Result<String>>>,
+    calibrating: bool,
 }
 
 impl App {
@@ -78,6 +79,7 @@ impl App {
             status: "Заполните поля, затем сохраните PNG или напечатайте этикетку.".into(),
             tone: Tone::Info,
             print_rx: None,
+            calibrating: false,
         }
     }
 
@@ -213,6 +215,41 @@ impl App {
         });
     }
 
+    fn start_calibrate(&mut self) {
+        if self.print_rx.is_some() {
+            self.set_status("Принтер занят…", Tone::Info);
+            return;
+        }
+        let address = self.address.trim().to_string();
+        let address = if address.is_empty() {
+            None
+        } else {
+            Some(address)
+        };
+        let (tx, rx) = mpsc::channel();
+        self.print_rx = Some(rx);
+        self.calibrating = true;
+        self.set_status("Калибровка: нужна лента с зазорами…", Tone::Info);
+
+        thread::spawn(move || {
+            let result = (|| -> Result<String> {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .context("tokio runtime")?;
+                rt.block_on(async move {
+                    let printer =
+                        printwire::Printer::open(address.as_deref(), Duration::from_secs(20))
+                            .await?;
+                    printer.calibrate().await?;
+                    printer.close().await?;
+                    Ok("Калибровка завершена".to_string())
+                })
+            })();
+            let _ = tx.send(result);
+        });
+    }
+
     fn poll_print(&mut self) {
         let Some(rx) = &self.print_rx else {
             return;
@@ -220,14 +257,17 @@ impl App {
         match rx.try_recv() {
             Ok(Ok(msg)) => {
                 self.print_rx = None;
+                self.calibrating = false;
                 self.set_status(msg, Tone::Ok);
             }
             Ok(Err(err)) => {
                 self.print_rx = None;
+                self.calibrating = false;
                 self.set_status(format!("{err:#}"), Tone::Error);
             }
             Err(TryRecvError::Disconnected) => {
                 self.print_rx = None;
+                self.calibrating = false;
                 self.set_status("Поток печати завершился без ответа.", Tone::Error);
             }
             Err(TryRecvError::Empty) => {}
@@ -322,10 +362,8 @@ impl App {
             ui.add(egui::DragValue::new(&mut self.copies).range(1..=99));
         });
         ui.small(match self.paper_mode {
-            PaperMode::Continuous => {
-                "Копии одним растром; хвост ~30 мм теряется один раз на пачку."
-            }
-            PaperMode::Gap => "По одной этикетке; первую выровняйте вручную.",
+            PaperMode::Continuous => "Копии одним растром; возможен собственный хвост принтера.",
+            PaperMode::Gap => "Сначала «Калибровка»; затем принтер ищет зазоры.",
         });
 
         ui.add_space(12.0);
@@ -335,6 +373,15 @@ impl App {
                 .clicked()
             {
                 self.save_png();
+            }
+            if ui
+                .add_enabled(
+                    self.paper_mode == PaperMode::Gap && self.print_rx.is_none(),
+                    egui::Button::new("Калибровка"),
+                )
+                .clicked()
+            {
+                self.start_calibrate();
             }
             if ui
                 .add_enabled(
@@ -349,7 +396,11 @@ impl App {
         if self.print_rx.is_some() {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Печать…");
+                ui.label(if self.calibrating {
+                    "Калибровка…"
+                } else {
+                    "Печать…"
+                });
             });
         }
 
