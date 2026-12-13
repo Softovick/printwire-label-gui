@@ -80,8 +80,8 @@ cargo build --release
 Релизы запускаются тегом; тег должен совпадать с версией в `Cargo.toml`:
 
 ```bash
-git tag -a v0.1.0 -m "v0.1.0"
-git push origin v0.1.0
+git tag -a v0.2.0 -m "v0.2.0"
+git push origin v0.2.0
 ```
 
 Workflow `Release` собирает Linux x86_64, Windows x86_64, macOS Apple Silicon
