@@ -419,7 +419,7 @@ impl eframe::App for App {
         egui::Panel::top("header").show(ui, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.heading("PRINTWIRE LABEL");
+                ui.heading(concat!("PRINTWIRE LABEL v", env!("CARGO_PKG_VERSION")));
                 ui.label("MXW01 / FunPrint · дизайнер этикеток");
             });
             ui.add_space(4.0);
@@ -486,7 +486,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "printwire-label-gui",
+        concat!("PRINTWIRE LABEL v", env!("CARGO_PKG_VERSION")),
         options,
         Box::new(|_cc| Ok(Box::new(App::new()))),
     )
